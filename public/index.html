@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nexora — Assistente</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body { height: 100%; }
+      body { font-family: "Inter", ui-sans-serif, system-ui, sans-serif; background: #faf9f7; color: #1f1e1c; }
+      .msg-user { background: #ece9e2; color: #1f1e1c; }
+      .msg-assistant { background: #ffffff; color: #1f1e1c; border: 1px solid #e8e4dc; }
+      .msg-content { white-space: pre-wrap; word-wrap: break-word; }
+      .dot { width: 6px; height: 6px; border-radius: 999px; background: #b8b1a3; display: inline-block; animation: bounce 1.4s infinite ease-in-out both; }
+      .dot:nth-child(2) { animation-delay: 0.16s; }
+      .dot:nth-child(3) { animation-delay: 0.32s; }
+      @keyframes bounce { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.5; } 40% { transform: scale(1); opacity: 1; } }
+      textarea { resize: none; }
+      /* scrollbar sutil */
+      #chat::-webkit-scrollbar { width: 8px; }
+      #chat::-webkit-scrollbar-thumb { background: #d9d4c8; border-radius: 4px; }
+    </style>
+  </head>
+  <body class="h-full">
+    <div class="mx-auto flex h-full max-w-3xl flex-col px-4">
+      <header class="flex items-center justify-between border-b border-stone-200 py-4">
+        <div class="flex items-center gap-3">
+          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-600 text-sm font-semibold text-white">
+            N
+          </div>
+          <div>
+            <div class="text-sm font-semibold leading-tight">Nexora Assistente</div>
+            <div class="text-xs text-stone-500">Suporte a produtos e processos</div>
+          </div>
+        </div>
+        <button
+          id="clear"
+          class="rounded-md px-3 py-1.5 text-xs text-stone-500 hover:bg-stone-100"
+          title="Limpar conversa"
+        >
+          nova conversa
+        </button>
+      </header>
+
+      <main id="chat" class="flex-1 space-y-4 overflow-y-auto py-6">
+        <div class="msg-assistant rounded-2xl px-4 py-3 shadow-sm">
+          <div class="msg-content text-sm leading-relaxed">
+            Olá! Sou o assistente da Nexora Systems. Posso ajudar com dúvidas sobre nossos produtos (Turbolink, Rotasync, Fleetpulse, Cargaguard) e processos internos. Como posso te ajudar hoje?
+          </div>
+        </div>
+      </main>
+
+      <form id="form" class="border-t border-stone-200 py-4">
+        <div class="flex items-end gap-2 rounded-2xl border border-stone-300 bg-white p-2 shadow-sm focus-within:border-stone-400">
+          <textarea
+            id="input"
+            rows="1"
+            placeholder="Envie uma mensagem..."
+            class="max-h-48 flex-1 bg-transparent px-2 py-2 text-sm outline-none placeholder:text-stone-400"
+          ></textarea>
+          <button
+            id="send"
+            type="submit"
+            class="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-600 text-white transition hover:bg-orange-700 disabled:bg-stone-300"
+            aria-label="Enviar"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4">
+              <path d="M3.105 3.105a1.5 1.5 0 011.628-.334l12.5 5.5a1.5 1.5 0 010 2.748l-12.5 5.5A1.5 1.5 0 012.61 14.7L4.5 10 2.61 5.3a1.5 1.5 0 01.495-2.195z" />
+            </svg>
+          </button>
+        </div>
+        <div class="mt-2 text-center text-[11px] text-stone-400">
+          Este assistente pode cometer erros. Verifique informações críticas.
+        </div>
+      </form>
+    </div>
+
+    <script>
+      const chat = document.getElementById("chat");
+      const form = document.getElementById("form");
+      const input = document.getElementById("input");
+      const sendBtn = document.getElementById("send");
+      const clearBtn = document.getElementById("clear");
+
+      let history = [];
+
+      input.addEventListener("input", () => {
+        input.style.height = "auto";
+        input.style.height = Math.min(input.scrollHeight, 192) + "px";
+      });
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          form.requestSubmit();
+        }
+      });
+
+      clearBtn.addEventListener("click", () => {
+        history = [];
+        chat.innerHTML = "";
+        appendAssistant(
+          "Nova conversa iniciada. Como posso te ajudar?"
+        );
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text) return;
+
+        appendUser(text);
+        input.value = "";
+        input.style.height = "auto";
+        sendBtn.disabled = true;
+
+        const typing = appendTyping();
+
+        try {
+          const res = await fetch("/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: text, history }),
+          });
+          const data = await res.json();
+          typing.remove();
+
+          if (!res.ok) {
+            appendAssistant("Ops, algo deu errado. Tenta de novo em instantes.");
+            return;
+          }
+
+          appendAssistant(data.reply);
+          history.push({ role: "user", content: text });
+          history.push({ role: "assistant", content: data.reply });
+        } catch (err) {
+          typing.remove();
+          appendAssistant("Falha de conexão com o servidor.");
+        } finally {
+          sendBtn.disabled = false;
+          input.focus();
+        }
+      });
+
+      function appendUser(text) {
+        const el = document.createElement("div");
+        el.className = "flex justify-end";
+        el.innerHTML = `
+          <div class="msg-user max-w-[80%] rounded-2xl px-4 py-3 shadow-sm">
+            <div class="msg-content text-sm leading-relaxed"></div>
+          </div>`;
+        el.querySelector(".msg-content").textContent = text;
+        chat.appendChild(el);
+        scrollBottom();
+      }
+
+      function appendAssistant(text) {
+        const el = document.createElement("div");
+        el.className = "msg-assistant rounded-2xl px-4 py-3 shadow-sm";
+        el.innerHTML = `<div class="msg-content text-sm leading-relaxed"></div>`;
+        el.querySelector(".msg-content").textContent = text;
+        chat.appendChild(el);
+        scrollBottom();
+      }
+
+      function appendTyping() {
+        const el = document.createElement("div");
+        el.className = "msg-assistant flex items-center gap-1 rounded-2xl px-4 py-3 shadow-sm";
+        el.innerHTML = `<span class="dot"></span><span class="dot"></span><span class="dot"></span>`;
+        chat.appendChild(el);
+        scrollBottom();
+        return el;
+      }
+
+      function scrollBottom() {
+        chat.scrollTop = chat.scrollHeight;
+      }
+
+      input.focus();
+    </script>
+  </body>
+</html>
